@@ -15,7 +15,6 @@ security = {
 compute = {
   key_name     = "dcjewelry-keypair"
   keypair_path = "./keypair/key.pub"
-
   # Set the AMI, machine size, disk, and worker count for your cluster.
   k3s_server = {
     image_id      = "ami-REPLACE_ME"

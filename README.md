@@ -137,7 +137,7 @@ Configuration is grouped by responsibility in `terraform.tfvars`: `networking`, 
 
 Set the AMI, instance type, disk size, and `k3s_worker.count` in the `compute` object. The K3s Server and Control Node are public hosts with Elastic IPs; workers are private-only. Terraform does not install K3s or store a cluster token.
 
-After infrastructure provisioning, install `k3s server` on the K3s Server only. Join each worker with `k3s agent` using `K3S_URL=https://K3S_SERVER_PRIVATE_IP:6443` and a token retrieved from a secure channel such as SSM Parameter Store or Secrets Manager. Do not commit the token or place it in `terraform.tfvars` or EC2 user data. Deploy the frontend and Laravel backend afterward as Kubernetes workloads pinned to the private workers with node labels, affinity, or a Helm values file; expose them through Traefik.
+Terraform provisions only the K3s hosts, network, and CloudWatch Agent. The Control Node runs the companion Ansible repository to install `k3s server` on the K3s Server, retrieve its generated node token securely over SSH, and install/join `k3s agent` on every worker using the K3s Server private IP. Do not commit the node token. Deploy the frontend and Laravel backend afterward as Kubernetes workloads pinned to the private workers with node labels, affinity, or a Helm values file; expose them through Traefik.
 
 ### Telegram alert delivery
 

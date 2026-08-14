@@ -1,5 +1,5 @@
 variable "config" {
-  description = "K3s and Control Node EC2 configuration. K3s software is installed after provisioning, not by Terraform."
+  description = "K3s and Control Node EC2 configuration. K3s software is installed by Ansible after provisioning."
   type = object({
     key_name     = string
     keypair_path = string
