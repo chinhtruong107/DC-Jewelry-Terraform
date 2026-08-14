@@ -22,12 +22,12 @@ resource "aws_key_pair" "dcjewelry_keypair" {
 module "compute" {
   source                 = "./modules/compute"
   config                 = merge(var.compute, { key_name = aws_key_pair.dcjewelry_keypair.key_name })
-  security_group_public  = [module.security.public_security_group_id]
-  security_group_private = [module.security.private_security_group_id]
+  security_group_server  = [module.security.k3s_server_security_group_id]
+  security_group_worker  = [module.security.k3s_worker_security_group_id]
   security_group_control = [module.security.control_security_group_id]
-  subnet_id_frontend     = module.networking.public_subnet_ids[0]
-  subnet_id_backend      = module.networking.private_subnet_ids[1]
-  subnet_id_control      = module.networking.public_subnet_ids[0]
+  subnet_id_k3s_server   = module.networking.public_subnet_ids[0]
+  subnet_id_k3s_worker   = module.networking.private_subnet_ids[0]
+  subnet_id_control      = module.networking.public_subnet_ids[1]
   iam_instance_profile   = module.observability.cloudwatch_agent_instance_profile_name
 }
 
@@ -57,7 +57,7 @@ module "observability" {
 module "monitoring" {
   source               = "./modules/monitoring"
   config               = merge(var.monitoring, { key_name = aws_key_pair.dcjewelry_keypair.key_name })
-  subnet_id            = module.networking.private_subnet_ids[0]
+  subnet_id            = module.networking.private_subnet_ids[1]
   security_group_ids   = [module.security.monitoring_security_group_id]
   iam_instance_profile = module.observability.cloudwatch_agent_instance_profile_name
   depends_on           = [module.networking]

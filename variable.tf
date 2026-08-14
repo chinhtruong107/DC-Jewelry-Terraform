@@ -20,13 +20,19 @@ variable "security" {
 }
 
 variable "compute" {
-  description = "EC2 and SSH key-pair configuration."
+  description = "K3s server, worker, Control Node, and SSH key-pair configuration."
   type = object({
-    image_id      = string
-    instance_type = string
-    key_name      = string
-    keypair_path  = string
+    key_name     = string
+    keypair_path = string
+    k3s_server   = object({ image_id = string, instance_type = string, volume_size = number })
+    k3s_worker   = object({ image_id = string, instance_type = string, volume_size = number, count = number })
+    control_node = object({ image_id = string, instance_type = string, volume_size = number })
   })
+
+  validation {
+    condition     = var.compute.k3s_worker.count >= 1
+    error_message = "compute.k3s_worker.count must be at least 1."
+  }
 }
 
 variable "database" {

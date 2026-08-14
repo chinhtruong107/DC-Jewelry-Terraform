@@ -1,17 +1,20 @@
-output "instance_ip_addr_public" {
-  value = module.compute.instance_ip_addr_public
+output "k3s_server_public_ip" {
+  value       = module.compute.k3s_server_public_ip
+  description = "Elastic IP for Traefik ingress."
 }
 
-output "instance_ip_addr_private" {
-  value = module.compute.instance_ip_addr_private
+output "k3s_server_private_ip" {
+  value       = module.compute.k3s_server_private_ip
+  description = "Private endpoint used by workers to join K3s."
 }
 
 output "control_node_public_ip" {
   value = module.compute.control_node_public_ip
 }
 
-output "backend_private_ip" {
-  value = module.compute.backend_private_ip
+output "k3s_worker_private_ips" {
+  value       = module.compute.k3s_worker_private_ips
+  description = "Private K3s worker addresses."
 }
 
 output "pmm_private_ip" {

@@ -1,10 +1,10 @@
 # DCJewelry AWS Infrastructure
 
-Production-style AWS infrastructure for the **DCJewelry** e-commerce application, provisioned with Terraform. It separates public and private workloads, keeps MySQL RDS private, and combines PMM database monitoring with CloudWatch-to-Telegram incident alerts.
+AWS infrastructure for the **DCJewelry** e-commerce application, provisioned with Terraform. The application runs as Kubernetes workloads on private K3s workers; Terraform only creates the AWS hosts and network, while K3s installation and application deployment happen afterward.
 
 ## Highlights
 
-- Segmented VPC with public Frontend/Control Node and private Backend, PMM, and RDS resources.
+- Segmented VPC with a public K3s Server/Traefik ingress, private K3s workers, Control Node, PMM, and RDS.
 - Encrypted private MySQL RDS with PMM Query Analytics.
 - CloudWatch Agent metrics and logs for all EC2 hosts.
 - Alarms for EC2 CPU/RAM/disk and RDS CPU/free storage.
@@ -24,43 +24,38 @@ AWS Region: ap-southeast-1
     |   +-- NAT Gateway + Elastic IP
     |   |   `-- Allows private resources to reach the Internet outbound
     |   |
-    |   +-- Frontend EC2 + Elastic IP
-    |   |   `-- Internet users -> HTTP :80 / HTTPS :443
-    |   |
-    |   `-- Control Node EC2 + Elastic IP
-    |       `-- Administrator / GitHub Actions -> SSH :22
-    |           |
-    |           +-- SSH / Ansible -> Frontend EC2 :22
-    |           `-- SSH / Ansible -> Backend EC2 :22
+    |   `-- K3s Server EC2 + Elastic IP
+    |       `-- Traefik: Internet users -> HTTP :80 / HTTPS :443
     |
     +-- Public subnet 2: 10.0.2.0/24 (AZ 2)
-    |   `-- Reserved for a future Load Balancer or public HA resources
+    |   `-- Control Node EC2 + Elastic IP
+    |       `-- Administrator / GitHub Actions -> SSH :22
+    |           `-- SSH / Ansible -> K3s Server, workers, and PMM
     |
     +-- Private subnet 1: 10.0.10.0/24 (AZ 1)
-    |   +-- PMM Server EC2
-    |   |   `-- Receives HTTPS :443 from Control Node and Backend only
-    |   `-- RDS DB Subnet Group
+    |   `-- K3s worker EC2 instances
+    |       `-- Next.js and Laravel Pods, reached through Traefik
     |
     `-- Private subnet 2: 10.0.20.0/24 (AZ 2)
         |
-        +-- Backend EC2
-        |   `-- Receives application HTTP :8002 from Frontend only
-        |
-        `-- RDS DB Subnet Group
-            `-- MySQL RDS (private and storage-encrypted)
-                `-- Receives MySQL :3306 from Backend only
+        +-- PMM Server EC2
+        |   `-- Receives HTTPS :443 from Control Node and K3s workers only
+        `-- RDS DB Subnet Group / MySQL RDS
+            `-- Private, storage-encrypted, receives MySQL :3306 from workers and PMM
 
 ```
 
 ### Traffic flows
 
 ```text
-Internet user -> Frontend Elastic IP :80/:443 -> Frontend EC2
-                                             -> Backend EC2 private IP :8002
-                                             -> MySQL RDS :3306
+Internet user -> K3s Server Elastic IP :80/:443 -> Traefik
+                                                 -> frontend/API Services -> Pods on private K3s workers
+                                                 -> MySQL RDS :3306
 
 Administrator or GitHub Actions -> Control Node Elastic IP :22
-                                 -> SSH / Ansible -> Frontend, Backend and PMM Server
+                                 -> SSH / Ansible -> K3s Server, workers and PMM Server
+
+K3s worker -> K3s Server private IP :6443
 
 Administrator workstation -> SSH tunnel -> Control Node -> PMM Server :443
 PMM Client on PMM Server -> MySQL RDS :3306
@@ -71,10 +66,10 @@ CloudWatch Agent -> CloudWatch Metrics and Logs -> CloudWatch Alarm
 
 | Subnet | CIDR | Availability Zone | Current resources |
 | --- | --- | --- | --- |
-| Public subnet 1 | `10.0.1.0/24` | AZ 1 | NAT Gateway, Frontend EC2, Control Node EC2 |
-| Public subnet 2 | `10.0.2.0/24` | AZ 2 | Reserved for future ALB/HA use |
-| Private subnet 1 | `10.0.10.0/24` | AZ 1 | PMM Server, RDS DB subnet group |
-| Private subnet 2 | `10.0.20.0/24` | AZ 2 | Backend EC2, RDS DB subnet group |
+| Public subnet 1 | `10.0.1.0/24` | AZ 1 | NAT Gateway, K3s Server, Traefik, Elastic IP |
+| Public subnet 2 | `10.0.2.0/24` | AZ 2 | Control Node, Elastic IP |
+| Private subnet 1 | `10.0.10.0/24` | AZ 1 | K3s worker instances and application Pods |
+| Private subnet 2 | `10.0.20.0/24` | AZ 2 | PMM Server, RDS DB subnet group |
 
 RDS uses both private subnets because an RDS DB subnet group must span at least two Availability Zones. With `db_multi_az = false`, only one database instance runs, but AWS still needs the two-subnet group.
 
@@ -82,15 +77,15 @@ The configuration creates:
 
 - A VPC with 2 public and 2 private subnets across two Availability Zones
 - An Internet Gateway for public subnets and a NAT Gateway for private subnet outbound access
-- A frontend EC2 instance with an Elastic IP
-- A backend EC2 instance in a private subnet
+- A K3s Server EC2 instance with an Elastic IP for Traefik ingress
+- Configurable private K3s worker EC2 instances for frontend and backend Pods
 - A Control Node EC2 with an Elastic IP for SSH, Ansible, and CD access
 - A private, encrypted MySQL RDS instance
 - A private PMM Server for MySQL and host monitoring, with persistent Docker storage
 - CloudWatch Agent on all EC2 instances for memory, root-disk, and host logs
 - CloudWatch alarms for EC2 CPU/RAM/disk and RDS CPU/free storage
 - An SNS topic and Lambda that forward alarm state changes to Telegram
-- Security groups that limit Frontend -> Backend -> RDS traffic
+- Security groups that expose only Traefik :80/:443 and permit K3s worker joins through the private network
 - An EC2 key pair from `keypair/key.pub`
 
 ## Directory structure
@@ -137,6 +132,12 @@ Set a real RDS password in `database.password`. Keep `terraform.tfvars` local; i
 Edit `backend.hcl` with the name of the existing S3 bucket used for remote Terraform state. Keep it local too; it is ignored by Git.
 
 Configuration is grouped by responsibility in `terraform.tfvars`: `networking`, `security`, `compute`, `database`, `monitoring`, and `observability`. RDS sizing is controlled under `database`, while alert thresholds and Telegram delivery are controlled under `observability`.
+
+### K3s host settings and bootstrap boundary
+
+Set the AMI, instance type, disk size, and `k3s_worker.count` in the `compute` object. The K3s Server and Control Node are public hosts with Elastic IPs; workers are private-only. Terraform does not install K3s or store a cluster token.
+
+After infrastructure provisioning, install `k3s server` on the K3s Server only. Join each worker with `k3s agent` using `K3S_URL=https://K3S_SERVER_PRIVATE_IP:6443` and a token retrieved from a secure channel such as SSM Parameter Store or Secrets Manager. Do not commit the token or place it in `terraform.tfvars` or EC2 user data. Deploy the frontend and Laravel backend afterward as Kubernetes workloads pinned to the private workers with node labels, affinity, or a Helm values file; expose them through Traefik.
 
 ### Telegram alert delivery
 
