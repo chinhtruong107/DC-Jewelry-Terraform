@@ -10,6 +10,11 @@ networking = {
 security = {
   # Only this public IP can SSH to the Control Node.
   control_node_cidr = "203.0.113.10/32"
+
+  # Optional GitHub-hosted Actions IPv4 CIDRs that are allowed to SSH to the
+  # Control Node. Keep this empty unless a release workflow needs it. Populate
+  # it from a reviewed GitHub Meta API snapshot; do not use 0.0.0.0/0.
+  github_actions_ssh_cidrs = []
 }
 
 compute = {

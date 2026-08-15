@@ -125,7 +125,25 @@ Copy-Item terraform.tfvars.example terraform.tfvars
 Copy-Item backend.hcl.example backend.hcl
 ```
 
-Edit `terraform.tfvars` before deployment. `control_node_cidr` controls SSH access to the Control Node. For an administrator workstation, use one public IP with a `/32` suffix, for example `203.0.113.10/32`. Direct SSH from GitHub-hosted Actions may require a wider CIDR because runner IPs change; use SSH keys only and disable password login in that case.
+Edit `terraform.tfvars` before deployment. `control_node_cidr` controls SSH access to the Control Node. For an administrator workstation, use one public IP with a `/32` suffix, for example `203.0.113.10/32`.
+
+### GitHub-hosted Actions SSH release access
+
+The Terraform CI workflow in this repository validates configuration only. A separate release workflow may SSH from a GitHub-hosted runner to the Control Node and run the K3s release script; Terraform still does not install K3s or deploy Kubernetes workloads.
+
+Keep administrator access in `control_node_cidr`. If that release workflow needs SSH, explicitly set `security.github_actions_ssh_cidrs` to the reviewed IPv4 ranges for GitHub Actions runners:
+
+```hcl
+security = {
+  control_node_cidr = "ADMIN_PUBLIC_IP/32"
+  github_actions_ssh_cidrs = [
+    # Reviewed CIDRs from GitHub Meta API's `actions` list.
+    "REPLACE_WITH_GITHUB_ACTIONS_CIDR",
+  ]
+}
+```
+
+Both values must be IPv4 CIDRs. Terraform rejects `0.0.0.0/0`, and the GitHub Actions list defaults to empty, so SSH is not widened accidentally. GitHub-hosted runner addresses are shared and can change without notice; refresh the reviewed `actions` ranges before a release and whenever GitHub updates them. A stale allow-list will make the SSH release fail, while accepting all Internet addresses is not an acceptable workaround. Use a dedicated self-hosted runner or another fixed-egress deployment path when a stable source address is required.
 
 Set a real RDS password in `database.password`. Keep `terraform.tfvars` local; it is ignored by Git.
 
@@ -338,7 +356,7 @@ For a production RDS connection, use the Amazon RDS CA bundle and add `--tls --t
 
 - Keep `keypair/key` and all database passwords private.
 - `terraform.tfvars`, `backend.hcl`, and Terraform plan files are ignored by Git. Do not force-add them.
-- SSH is permitted only from `control_node_cidr` to the Control Node, then from the Control Node to Frontend, Backend, and PMM Server.
+- SSH is permitted only from `control_node_cidr` and the optional reviewed `github_actions_ssh_cidrs` to the Control Node, then from the Control Node to the K3s Server, workers, and PMM Server. Neither input accepts `0.0.0.0/0`.
 - RDS port 3306 is restricted to the Backend and PMM security groups.
 - Use the encrypted S3 remote backend and state locking for all shared environments.
 - The current NAT Gateway is in AZ 1 only. This is acceptable for a lab, but production should use one NAT Gateway per AZ.

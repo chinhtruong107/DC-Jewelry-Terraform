@@ -15,8 +15,21 @@ variable "networking" {
 variable "security" {
   description = "Security group configuration."
   type = object({
-    control_node_cidr = string
+    control_node_cidr        = string
+    github_actions_ssh_cidrs = optional(list(string), [])
   })
+
+  validation {
+    condition = (
+      can(cidrnetmask(var.security.control_node_cidr)) &&
+      var.security.control_node_cidr != "0.0.0.0/0" &&
+      alltrue([
+        for cidr in var.security.github_actions_ssh_cidrs :
+        can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0"
+      ])
+    )
+    error_message = "security.control_node_cidr and every security.github_actions_ssh_cidrs entry must be valid IPv4 CIDRs and must not be 0.0.0.0/0."
+  }
 }
 
 variable "compute" {

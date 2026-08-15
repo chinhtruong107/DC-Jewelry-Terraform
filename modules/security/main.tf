@@ -13,14 +13,18 @@ resource "aws_security_group" "public_security_group" {
 
 resource "aws_security_group" "control_security_group" {
   name        = "control_security_group"
-  description = "SSH access to the Control Node only"
+  description = "SSH access to the Control Node from approved administrator and GitHub Actions CIDRs only"
   vpc_id      = var.vpc_id
 
   ingress {
+    description = "SSH from approved administrator and GitHub Actions CIDRs"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
-    cidr_blocks = [var.config.control_node_cidr]
+    cidr_blocks = distinct(concat(
+      [var.config.control_node_cidr],
+      var.config.github_actions_ssh_cidrs,
+    ))
   }
 
   egress {
