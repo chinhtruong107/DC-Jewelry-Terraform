@@ -145,6 +145,8 @@ security = {
 
 Both values must be IPv4 CIDRs. Terraform rejects `0.0.0.0/0`, and the GitHub Actions list defaults to empty, so SSH is not widened accidentally. GitHub-hosted runner addresses are shared and can change without notice; refresh the reviewed `actions` ranges before a release and whenever GitHub updates them. A stale allow-list will make the SSH release fail, while accepting all Internet addresses is not an acceptable workaround. Use a dedicated self-hosted runner or another fixed-egress deployment path when a stable source address is required.
 
+After adding the reviewed CIDRs to the local `terraform.tfvars`, apply the approved Terraform change before enabling or running the release workflow. Until the Control Node security group has been updated in AWS, GitHub-hosted Actions cannot SSH to it. This Terraform repository does not run that workflow and does not contain Kubernetes application manifests.
+
 Set a real RDS password in `database.password`. Keep `terraform.tfvars` local; it is ignored by Git.
 
 Edit `backend.hcl` with the name of the existing S3 bucket used for remote Terraform state. Keep it local too; it is ignored by Git.
@@ -155,7 +157,7 @@ Configuration is grouped by responsibility in `terraform.tfvars`: `networking`, 
 
 Set the AMI, instance type, disk size, and `k3s_worker.count` in the `compute` object. The K3s Server and Control Node are public hosts with Elastic IPs; workers are private-only. Terraform does not install K3s or store a cluster token.
 
-Terraform provisions only the K3s hosts, network, and CloudWatch Agent. The Control Node runs the companion Ansible repository to install `k3s server` on the K3s Server, retrieve its generated node token securely over SSH, and install/join `k3s agent` on every worker using the K3s Server private IP. Do not commit the node token. Deploy the frontend and Laravel backend afterward as Kubernetes workloads pinned to the private workers with node labels, affinity, or a Helm values file; expose them through Traefik.
+Terraform provisions only the AWS network, EC2 hosts, RDS, security groups, and supporting monitoring resources. The Control Node runs the companion Ansible repository to install `k3s server` on the K3s Server, retrieve its generated node token securely over SSH, and install/join `k3s agent` on every worker using the K3s Server private IP. Do not commit the node token. Deploy the frontend and Laravel backend afterward through the Kustomize overlays in the companion `DC-Jewelry-K3s-Platform` repository, pinning workloads to the private workers with node labels or affinity and exposing them through Traefik. Kubernetes application manifests remain outside Terraform.
 
 ### Telegram alert delivery
 
