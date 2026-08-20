@@ -73,12 +73,14 @@ CloudWatch Agent -> CloudWatch Metrics and Logs -> CloudWatch Alarm
 
 RDS uses both private subnets because an RDS DB subnet group must span at least two Availability Zones. With `db_multi_az = false`, only one database instance runs, but AWS still needs the two-subnet group.
 
+The current `terraform.tfvars` configuration provisions five EC2 instances: one K3s Server, one Control Node, two private K3s workers, and one private PMM Server. RDS is an AWS-managed database service, not an EC2 instance.
+
 The configuration creates:
 
 - A VPC with 2 public and 2 private subnets across two Availability Zones
 - An Internet Gateway for public subnets and a NAT Gateway for private subnet outbound access
 - A K3s Server EC2 instance with an Elastic IP for Traefik ingress
-- Configurable private K3s worker EC2 instances for frontend and backend Pods
+- Two private K3s worker EC2 instances for frontend and backend Pods (configurable through `k3s_worker.count`)
 - A Control Node EC2 with an Elastic IP for SSH, Ansible, and CD access
 - A private, encrypted MySQL RDS instance
 - A private PMM Server for MySQL and host monitoring, with persistent Docker storage
@@ -155,9 +157,35 @@ Configuration is grouped by responsibility in `terraform.tfvars`: `networking`, 
 
 ### K3s host settings and bootstrap boundary
 
-Set the AMI, instance type, disk size, and `k3s_worker.count` in the `compute` object. The K3s Server and Control Node are public hosts with Elastic IPs; workers are private-only. Terraform does not install K3s or store a cluster token.
+Set the AMI, instance type, disk size, and `k3s_worker.count` in the `compute` object. The current configuration sets `k3s_worker.count = 2`. The K3s Server and Control Node are public hosts with Elastic IPs; workers are private-only. Terraform does not install K3s or store a cluster token.
 
 Terraform provisions only the AWS network, EC2 hosts, RDS, security groups, and supporting monitoring resources. The Control Node runs the companion Ansible repository to install `k3s server` on the K3s Server, retrieve its generated node token securely over SSH, and install/join `k3s agent` on every worker using the K3s Server private IP. Do not commit the node token. Deploy the frontend and Laravel backend afterward through the Kustomize overlays in the companion `DC-Jewelry-K3s-Platform` repository, pinning workloads to the private workers with node labels or affinity and exposing them through Traefik. Kubernetes application manifests remain outside Terraform.
+
+### Bootstrap the two K3s workers after apply
+
+After Terraform creates the hosts, retrieve the private addresses needed by the companion Ansible repository:
+
+```powershell
+terraform output k3s_server_private_ip
+terraform output -json k3s_worker_private_ips
+```
+
+Copy the K3s Server private IP into both `k3s_server_private_ip` and the
+`[k3s_server]` host in `DC-Jewelry-Ansible/inventory/production.ini`. Copy the
+two worker IPs into `k3s-worker-1` and `k3s-worker-2` in that inventory, then
+run its bootstrap playbook from the Control Node. Once both agents are Ready,
+label them for the Platform workloads:
+
+```bash
+kubectl label node <worker-1-node-name> dcjewelry.io/workload=private --overwrite
+kubectl label node <worker-2-node-name> dcjewelry.io/workload=private --overwrite
+kubectl get nodes -L dcjewelry.io/workload -o wide
+```
+
+The Platform repository keeps two frontend and two backend replicas and uses
+this label plus topology-spread constraints to place replicas across the two
+workers. Terraform creates capacity only; it does not join nodes or deploy
+Kubernetes manifests.
 
 ### Telegram alert delivery
 
@@ -165,7 +193,7 @@ Set `observability.telegram_bot_token` and `observability.telegram_chat_id` in t
 
 Do not commit the bot token. It is marked sensitive in Terraform output, but Terraform state still contains the Lambda environment variable; protect the remote state bucket and restrict its access.
 
-Terraform creates alarms for CPU, memory, and root-disk usage on Frontend, Backend, Control Node, and PMM, plus RDS CPU and free storage. Default thresholds are 80% CPU, 85% memory/disk, and 5 GiB free RDS storage; adjust them under `observability` in `terraform.tfvars`. Each alarm state change is forwarded as a readable Telegram notification.
+Terraform creates alarms for CPU, memory, and root-disk usage on every provisioned EC2 host (K3s Server, Control Node, K3s workers, and PMM), plus RDS CPU and free storage. Default thresholds are 80% CPU, 85% memory/disk, and 5 GiB free RDS storage; adjust them under `observability` in `terraform.tfvars`. Each alarm state change is forwarded as a readable Telegram notification.
 
 ## Deploy
 
@@ -237,7 +265,7 @@ CloudWatch returns the alarm to its real state after the next metric evaluation.
 
 ## PMM monitoring
 
-PMM Server is deliberately private in `10.0.10.0/24`. It has no public IP; SSH administration is permitted only from Control Node, and HTTPS is permitted only from Control Node for the SSH tunnel. The PMM Client runs on this PMM bastion and connects privately to RDS on port `3306`.
+PMM Server is deliberately private in `10.0.20.0/24`. It has no public IP; SSH administration is permitted only from Control Node, and HTTPS is permitted only from Control Node for the SSH tunnel. The PMM Client runs on this PMM bastion and connects privately to RDS on port `3306`.
 
 ### MySQL instance monitoring
 
@@ -261,7 +289,7 @@ The PMM service is named `dcjewelry-rds`; use the `dcjewelry` schema filter and 
 
 ### 1. Deploy the monitoring infrastructure
 
-The `monitoring` section in `terraform.tfvars` defaults to a `t3.medium` instance with a 30 GiB encrypted root disk. This is a practical PMM lab baseline; it stores its data in a Docker volume and retains data for 14 days.
+The `monitoring` section in `terraform.tfvars` currently uses a `t3.small` instance with a 30 GiB encrypted root disk. This is a PMM lab baseline; it stores its data in a Docker volume and retains data for 14 days.
 
 ```powershell
 terraform fmt -recursive
@@ -274,7 +302,6 @@ Retrieve the addresses needed below:
 
 ```powershell
 terraform output control_node_public_ip
-terraform output backend_private_ip
 terraform output pmm_private_ip
 terraform output rds_endpoint
 ```
@@ -310,7 +337,7 @@ sudo apt update
 sudo apt install -y pmm-client
 ```
 
-In the PMM UI, create a service-account token at **Users and access → Service accounts**. On Backend, register the PMM Client (use the PMM private IP, not a public address):
+In the PMM UI, create a service-account token at **Users and access → Service accounts**. On the PMM bastion, register the PMM Client (use the PMM private IP, not a public address):
 
 ```bash
 sudo pmm-admin config --server-insecure-tls \
@@ -359,7 +386,7 @@ For a production RDS connection, use the Amazon RDS CA bundle and add `--tls --t
 - Keep `keypair/key` and all database passwords private.
 - `terraform.tfvars`, `backend.hcl`, and Terraform plan files are ignored by Git. Do not force-add them.
 - SSH is permitted only from `control_node_cidr` and the optional reviewed `github_actions_ssh_cidrs` to the Control Node, then from the Control Node to the K3s Server, workers, and PMM Server. Neither input accepts `0.0.0.0/0`.
-- RDS port 3306 is restricted to the Backend and PMM security groups.
+- RDS port 3306 is restricted to the K3s worker and PMM security groups.
 - Use the encrypted S3 remote backend and state locking for all shared environments.
 - The current NAT Gateway is in AZ 1 only. This is acceptable for a lab, but production should use one NAT Gateway per AZ.
 - `skip_final_snapshot = true` is suitable for a lab only; change it before production so RDS has a final snapshot on deletion.
