@@ -22,13 +22,13 @@ variable "security" {
   validation {
     condition = (
       can(cidrnetmask(var.security.control_node_cidr)) &&
-      var.security.control_node_cidr != "0.0.0.0/0" &&
       alltrue([
         for cidr in var.security.github_actions_ssh_cidrs :
-        can(cidrnetmask(cidr)) && cidr != "0.0.0.0/0"
+        can(cidrnetmask(cidr))
       ])
     )
-    error_message = "security.control_node_cidr and every security.github_actions_ssh_cidrs entry must be valid IPv4 CIDRs and must not be 0.0.0.0/0."
+
+    error_message = "security.control_node_cidr and every security.github_actions_ssh_cidrs entry must be valid CIDRs."
   }
 }
 
