@@ -67,7 +67,7 @@ The EKS API has no public endpoint, so `kubectl` works only from the Control Nod
 
 - Terraform 1.5+
 - AWS CLI configured with credentials
-- An AWS account with permission to create VPC, EC2, RDS, NAT Gateway and security group resources
+- An AWS account with permission to create VPC, EC2, RDS, EKS, ECR, IAM, and load balancer resources
 - An SSH public key at `keypair/key.pub`
 - An existing private S3 bucket for Terraform state
 
@@ -82,25 +82,7 @@ Copy-Item backend.hcl.example backend.hcl
 
 Edit `terraform.tfvars` before deployment. `control_node_cidr` controls SSH access to the Control Node. For an administrator workstation, use one public IP with a `/32` suffix, for example `203.0.113.10/32`.
 
-### GitHub-hosted Actions SSH release access
-
-The Terraform CI workflow in this repository validates configuration only. A separate release workflow may SSH from a GitHub-hosted runner to the Control Node and run a release script.
-
-Keep administrator access in `control_node_cidr`. If that release workflow needs SSH, explicitly set `security.github_actions_ssh_cidrs` to the reviewed IPv4 ranges for GitHub Actions runners:
-
-```hcl
-security = {
-  control_node_cidr = "ADMIN_PUBLIC_IP/32"
-  github_actions_ssh_cidrs = [
-    # Reviewed CIDRs from GitHub Meta API's `actions` list.
-    "REPLACE_WITH_GITHUB_ACTIONS_CIDR",
-  ]
-}
-```
-
-Both values must be IPv4 CIDRs. Avoid `0.0.0.0/0`: the Control Node has administrator access to the cluster. The GitHub Actions list defaults to empty. GitHub-hosted runner addresses are shared and can change without notice; refresh the reviewed `actions` ranges before a release and whenever GitHub updates them. A stale allow-list will make the SSH release fail, while accepting all Internet addresses is not an acceptable workaround. Use a dedicated self-hosted runner or another fixed-egress deployment path when a stable source address is required.
-
-After adding the reviewed CIDRs to the local `terraform.tfvars`, apply the approved Terraform change before enabling or running the release workflow. Until the Control Node security group has been updated in AWS, GitHub-hosted Actions cannot SSH to it. This Terraform repository does not run that workflow and does not contain Kubernetes application manifests.
+Jenkins runs on the Control Node itself, so no CI system needs SSH access. Leave the optional `security.github_actions_ssh_cidrs` list empty.
 
 Set a real RDS password in `database.password`. Keep `terraform.tfvars` local; it is ignored by Git.
 
