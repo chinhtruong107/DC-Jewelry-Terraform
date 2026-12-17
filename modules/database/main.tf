@@ -4,8 +4,8 @@ resource "aws_db_subnet_group" "database" {
 }
 
 resource "aws_db_parameter_group" "monitoring" {
-  name        = "dcjewelry-mysql8-pmm"
-  family      = "mysql8.0"
+  name        = "dcjewelry-mysql84-pmm"
+  family      = "mysql8.4"
   description = "MySQL parameters required for PMM Query Analytics"
 
   parameter {

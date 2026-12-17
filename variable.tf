@@ -2,6 +2,11 @@ variable "region" {
   type    = string
   default = "ap-southeast-1"
 }
+variable "aws_account_id" {
+  description = "The only AWS account this stack may be applied to."
+  type        = string
+}
+
 variable "networking" {
   description = "VPC and subnet configuration."
   type = object({
@@ -33,19 +38,13 @@ variable "security" {
 }
 
 variable "compute" {
-  description = "K3s server, worker, Control Node, and SSH key-pair configuration."
+  description = "Control Node and SSH key-pair configuration."
   type = object({
     key_name     = string
     keypair_path = string
-    k3s_server   = object({ image_id = string, instance_type = string, volume_size = number })
-    k3s_worker   = object({ image_id = string, instance_type = string, volume_size = number, count = number })
     control_node = object({ image_id = string, instance_type = string, volume_size = number })
   })
 
-  validation {
-    condition     = var.compute.k3s_worker.count >= 1
-    error_message = "compute.k3s_worker.count must be at least 1."
-  }
 }
 
 variable "database" {

@@ -1,20 +1,14 @@
-output "k3s_server_public_ip" {
-  value       = module.compute.k3s_server_public_ip
-  description = "Elastic IP for Traefik ingress."
-}
-
-output "k3s_server_private_ip" {
-  value       = module.compute.k3s_server_private_ip
-  description = "Private endpoint used by workers to join K3s."
-}
-
 output "control_node_public_ip" {
   value = module.compute.control_node_public_ip
 }
 
-output "k3s_worker_private_ips" {
-  value       = module.compute.k3s_worker_private_ips
-  description = "Private K3s worker addresses."
+output "control_node_private_ip" {
+  value = module.compute.control_node_private_ip
+}
+
+output "ecr_repository_urls" {
+  value       = module.cicd.repository_urls
+  description = "Image repositories for Jenkins and the Kubernetes manifests."
 }
 
 output "pmm_private_ip" {

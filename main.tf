@@ -1,5 +1,11 @@
+# Foundation stack: network, database, Control Node/Jenkins, ECR, monitoring.
+# The EKS cluster is a separate stack in eks/ so it can be destroyed without
+# touching the resources here.
 provider "aws" {
   region = var.region
+
+  # Stops plan/apply when the active AWS profile points at another account.
+  allowed_account_ids = [var.aws_account_id]
 }
 
 # Complete VPC and subnets.
@@ -14,6 +20,12 @@ module "security" {
   config = var.security
 }
 
+module "cicd" {
+  source     = "./modules/cicd"
+  region     = var.region
+  account_id = var.aws_account_id
+}
+
 resource "aws_key_pair" "dcjewelry_keypair" {
   key_name   = var.compute.key_name
   public_key = file(var.compute.keypair_path)
@@ -22,13 +34,9 @@ resource "aws_key_pair" "dcjewelry_keypair" {
 module "compute" {
   source                 = "./modules/compute"
   config                 = merge(var.compute, { key_name = aws_key_pair.dcjewelry_keypair.key_name })
-  security_group_server  = [module.security.k3s_server_security_group_id]
-  security_group_worker  = [module.security.k3s_worker_security_group_id]
   security_group_control = [module.security.control_security_group_id]
-  subnet_id_k3s_server   = module.networking.public_subnet_ids[0]
-  subnet_id_k3s_worker   = module.networking.private_subnet_ids[0]
   subnet_id_control      = module.networking.public_subnet_ids[1]
-  iam_instance_profile   = module.observability.cloudwatch_agent_instance_profile_name
+  iam_instance_profile   = module.cicd.control_node_instance_profile_name
 }
 
 module "database" {

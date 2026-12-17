@@ -52,6 +52,8 @@ resource "aws_eip" "nat_eip" {
 resource "aws_nat_gateway" "nat_gateway" {
   allocation_id = aws_eip.nat_eip.id
   subnet_id     = aws_subnet.public_subnet_1.id
+
+  depends_on = [aws_internet_gateway.dcjewelry_igw]
 }
 
 resource "aws_route_table" "public_route_table" {

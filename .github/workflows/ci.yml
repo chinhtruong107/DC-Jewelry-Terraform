@@ -35,3 +35,9 @@ jobs:
 
       - name: Validate Terraform configuration
         run: terraform validate -no-color
+
+      - name: Validate the EKS stack
+        working-directory: eks
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate -no-color
